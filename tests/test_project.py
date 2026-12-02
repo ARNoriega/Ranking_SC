@@ -283,15 +283,20 @@ def test_presentacion_es_independiente_del_procesado() -> None:
 
 def test_ranking_generado_se_puede_parsear_y_validar() -> None:
     texto = "1. Ana: 0.9500\n2. Luis: 0.7000\n"
-    assert RankingApp._parsear_ranking(texto) == [
+    assert RankingApp.parsear_ranking(texto) == [
         ("Ana", 0.95),
         ("Luis", 0.7),
     ]
     with pytest.raises(ValueError):
-        RankingApp._parsear_ranking("1. Ana: 0.9500\n2. Ana: 0.7000")
+        RankingApp.parsear_ranking("1. Ana: 0.9500\n2. Ana: 0.7000")
     with pytest.raises(ValueError):
-        RankingApp._parsear_ranking("")
+        RankingApp.parsear_ranking("")
     with pytest.raises(ValueError):
-        RankingApp._parsear_ranking("1. Ana: 0.9\n3. Luis: 0.8")
+        RankingApp.parsear_ranking("1. Ana: 0.9\n3. Luis: 0.8")
     with pytest.raises(ValueError):
-        RankingApp._parsear_ranking("1. Ana: 0.8\n2. Luis: 0.9")
+        RankingApp.parsear_ranking("1. Ana: 0.8\n2. Luis: 0.9")
+
+
+def test_normaliza_nombres_de_iconos() -> None:
+    assert RankingApp.normalizar_nombre_icono("Mr. Game & Watch") == "mrgamewatch"
+    assert RankingApp.normalizar_nombre_icono("Pokémon Trainer") == "pokemontrainer"

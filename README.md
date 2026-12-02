@@ -1,4 +1,4 @@
-# Rankings
+# TOer
 
 ## Estructura
 
@@ -62,8 +62,25 @@ La interfaz permite:
 - Calcular y editar el ranking acumulativo.
 - Guardar rankings con confirmacion antes de sobrescribirlos.
 - Seleccionar, cargar y eliminar rankings guardados.
+- Gestionar participantes desde una tabla interactiva, con alta por teclado y
+  eliminacion mediante la tecla `Supr`.
+- Mantener los participantes ordenados por seed y alternar la ordenacion por
+  `Seed` o `Jugador` pulsando sus encabezados, sin distinguir mayusculas.
+- Acceder a las acciones agrupadas en los menus `Archivo`, `Torneos`, `Ranking`
+  y `Guardados`.
+- Desplazarse por las listas de participantes, torneos y rankings mediante
+  barras laterales.
+- Recorrer en vertical la vista de torneos, con `Crear torneo` seguido de
+  `Visualización de torneos` dentro de la misma superficie desplazable.
 
-Los participantes se introducen uno por linea usando el formato `seed, jugador`.
+Para añadir participantes, introduce la seed, el jugador y su `Main` en sus
+campos y pulsa `Añadir` o `Enter`. El `Main` se usa para localizar el icono
+correspondiente en `character_icons` y mostrarlo en la previsualización y junto
+al nombre en el ranking.
+Mientras escribes el `Main`, aparece una lista de personajes coincidentes; la
+lista se actualiza con cada letra, puedes desplazarte por ella cuando haya más
+de cinco coincidencias y seleccionar una sugerencia para completar el campo.
+También puedes seleccionar varias filas y pulsar `Supr` para eliminarlas.
 
 ## Ejecutar el proyecto
 

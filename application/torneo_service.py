@@ -27,8 +27,16 @@ class TorneoService:
 
         seeds: set[int] = set()
         jugadores: set[str] = set()
-        for seed, jugador in torneo.participantes:
-            if seed < 1 or not isinstance(jugador, str) or not jugador.strip():
+        for participante in torneo.participantes:
+            seed, jugador = participante[:2]
+            main = participante[2] if len(participante) > 2 else jugador
+            if (
+                seed < 1
+                or not isinstance(jugador, str)
+                or not jugador.strip()
+                or not isinstance(main, str)
+                or not main.strip()
+            ):
                 raise ValueError("El torneo contiene un participante invalido")
             if seed in seeds or jugador in jugadores:
                 raise ValueError("El torneo contiene seeds o jugadores repetidos")
@@ -46,8 +54,12 @@ class TorneoService:
                 "anho": torneo.anho,
                 "puntuacion": torneo.puntuacion,
                 "participantes": [
-                    {"seed": seed, "jugador": jugador}
-                    for seed, jugador in torneo.participantes
+                    {
+                        "seed": participante[0],
+                        "jugador": participante[1],
+                        "main": participante[2] if len(participante) > 2 else participante[1],
+                    }
+                    for participante in torneo.participantes
                 ],
             }
             for torneo in torneos
@@ -117,17 +129,24 @@ class TorneoService:
                 try:
                     seed = int(datos_participante["seed"])
                     jugador = str(datos_participante["jugador"]).strip()
+                    main = str(datos_participante.get("main", jugador)).strip()
                 except (KeyError, TypeError, ValueError) as error:
                     raise JsonRepositoryError(
                         f"El participante {numero} del torneo {indice} esta incompleto."
                     ) from error
-                if seed < 1 or not jugador or seed in seeds or jugador in jugadores:
+                if (
+                    seed < 1
+                    or not jugador
+                    or not main
+                    or seed in seeds
+                    or jugador in jugadores
+                ):
                     raise JsonRepositoryError(
                         f"El participante {numero} del torneo {indice} tiene un seed o jugador invalido."
                     )
                 seeds.add(seed)
                 jugadores.add(jugador)
-                participantes.append((seed, jugador))
+                participantes.append((seed, jugador, main))
 
             torneos.append(
                 Torneo(

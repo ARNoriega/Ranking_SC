@@ -12,6 +12,13 @@ factor_recencia: Final[float] = 0.4
 suelo_historial: Final[float] = 0.5
 
 
+def _datos_participante(participante: tuple) -> tuple[int, str, str]:
+    """Normaliza participantes antiguos (seed, jugador) y nuevos con Main."""
+    seed, jugador = participante[:2]
+    main = participante[2] if len(participante) > 2 else ""
+    return seed, jugador, main
+
+
 @dataclass
 class Torneo:
     """Torneo con puntuacion externa y participantes (seed, jugador)."""
@@ -71,14 +78,16 @@ def puntua(torneo: Torneo, participante: str | None = None):
     """Calcula puntos por puesto para uno o todos los participantes del top."""
     top = torneo._limite_top()
     if participante is not None:
-        for puesto, (_, nombre) in enumerate(islice(torneo.participantes, top), 1):
+        for puesto, datos in enumerate(islice(torneo.participantes, top), 1):
+            _, nombre, _ = _datos_participante(datos)
             if nombre == participante:
                 return participante, torneo.puntuacion / puesto
         return None
-    return [
-        (nombre, torneo.puntuacion / puesto)
-        for puesto, (_, nombre) in enumerate(islice(torneo.participantes, top), 1)
-    ]
+    resultados = []
+    for puesto, datos in enumerate(islice(torneo.participantes, top), 1):
+        _, nombre, _ = _datos_participante(datos)
+        resultados.append((nombre, torneo.puntuacion / puesto))
+    return resultados
 
 
 def TopAcumulativo(torneos: Iterable[Torneo]) -> list[tuple[str, float]]:
@@ -86,7 +95,8 @@ def TopAcumulativo(torneos: Iterable[Torneo]) -> list[tuple[str, float]]:
     puntuaciones: dict[str, float] = defaultdict(float)
     factores_upset: dict[str, float] = defaultdict(float)
     for torneo in torneos:
-        for puesto, (seed, jugador) in enumerate(torneo.Top(), 1):
+        for puesto, participante in enumerate(torneo.Top(), 1):
+            seed, jugador, _ = _datos_participante(participante)
             puntuaciones[jugador] += torneo.puntuacion / puesto
             factores_upset[jugador] += seed - puesto
     normalizadas = _normaliza(dict(puntuaciones))
@@ -123,7 +133,8 @@ def TopAcumulativoConservador(
     upsets: dict[str, float] = defaultdict(float)
     participaciones: dict[str, int] = defaultdict(int)
     for torneo in torneos_lista:
-        for puesto, (seed, jugador) in enumerate(torneo.Top(), 1):
+        for puesto, participante in enumerate(torneo.Top(), 1):
+            seed, jugador, _ = _datos_participante(participante)
             resultados[jugador].append(torneo.puntuacion / puesto)
             upsets[jugador] += seed - puesto
             participaciones[jugador] += 1
@@ -132,7 +143,8 @@ def TopAcumulativoConservador(
 
     recientes: dict[str, list[float]] = defaultdict(list)
     for torneo in torneos_lista[-torneos_por_anho:]:
-        for puesto, (_, jugador) in enumerate(torneo.Top(), 1):
+        for puesto, participante in enumerate(torneo.Top(), 1):
+            _, jugador, _ = _datos_participante(participante)
             recientes[jugador].append(torneo.puntuacion / puesto)
 
     puntuaciones = {}

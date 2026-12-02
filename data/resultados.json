@@ -72,81 +72,6 @@
       ]
     },
     {
-      "nombre": "Demo 2",
-      "anho": 2026,
-      "puntuacion": 1150.0,
-      "participantes": [
-        {
-          "seed": 2,
-          "jugador": "DemoJugador6"
-        },
-        {
-          "seed": 1,
-          "jugador": "DemoJugador14"
-        },
-        {
-          "seed": 4,
-          "jugador": "DemoJugador9"
-        },
-        {
-          "seed": 3,
-          "jugador": "DemoJugador10"
-        },
-        {
-          "seed": 6,
-          "jugador": "DemoJugador4"
-        },
-        {
-          "seed": 9,
-          "jugador": "DemoJugador19"
-        },
-        {
-          "seed": 7,
-          "jugador": "DemoJugador5"
-        },
-        {
-          "seed": 12,
-          "jugador": "DemoJugador16"
-        },
-        {
-          "seed": 5,
-          "jugador": "DemoJugador13"
-        },
-        {
-          "seed": 8,
-          "jugador": "DemoJugador2"
-        },
-        {
-          "seed": 11,
-          "jugador": "DemoJugador23"
-        },
-        {
-          "seed": 13,
-          "jugador": "DemoJugador8"
-        },
-        {
-          "seed": 10,
-          "jugador": "DemoJugador22"
-        },
-        {
-          "seed": 15,
-          "jugador": "DemoJugador18"
-        },
-        {
-          "seed": 14,
-          "jugador": "DemoJugador12"
-        },
-        {
-          "seed": 17,
-          "jugador": "DemoJugador20"
-        },
-        {
-          "seed": 16,
-          "jugador": "DemoJugador11"
-        }
-      ]
-    },
-    {
       "nombre": "Demo 3",
       "anho": 2026,
       "puntuacion": 1500.0,
@@ -305,6 +230,81 @@
         {
           "seed": 19,
           "jugador": "DemoJugador3"
+        }
+      ]
+    },
+    {
+      "nombre": "Demo 2",
+      "anho": 2026,
+      "puntuacion": 1150.0,
+      "participantes": [
+        {
+          "seed": 2,
+          "jugador": "DemoJugador6"
+        },
+        {
+          "seed": 1,
+          "jugador": "DemoJugador14"
+        },
+        {
+          "seed": 4,
+          "jugador": "DemoJugador9"
+        },
+        {
+          "seed": 3,
+          "jugador": "DemoJugador10"
+        },
+        {
+          "seed": 6,
+          "jugador": "DemoJugador4"
+        },
+        {
+          "seed": 9,
+          "jugador": "DemoJugador19"
+        },
+        {
+          "seed": 7,
+          "jugador": "DemoJugador5"
+        },
+        {
+          "seed": 12,
+          "jugador": "DemoJugador16"
+        },
+        {
+          "seed": 5,
+          "jugador": "DemoJugador13"
+        },
+        {
+          "seed": 8,
+          "jugador": "DemoJugador2"
+        },
+        {
+          "seed": 11,
+          "jugador": "DemoJugador23"
+        },
+        {
+          "seed": 13,
+          "jugador": "DemoJugador8"
+        },
+        {
+          "seed": 10,
+          "jugador": "DemoJugador22"
+        },
+        {
+          "seed": 15,
+          "jugador": "DemoJugador18"
+        },
+        {
+          "seed": 14,
+          "jugador": "DemoJugador12"
+        },
+        {
+          "seed": 17,
+          "jugador": "DemoJugador20"
+        },
+        {
+          "seed": 16,
+          "jugador": "DemoJugador11"
         }
       ]
     }
