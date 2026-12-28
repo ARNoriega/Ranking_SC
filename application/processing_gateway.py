@@ -1,11 +1,3 @@
-from collections.abc import Iterable
+from application.rankings.top_acumulativo_processor import TopAcumulativoProcessor
 
-from application.contracts import Ranking
-from processing.ranking_engine import TopAcumulativo, Torneo
-
-
-class TopAcumulativoProcessor:
-    """Puerta de entrada de la aplicacion al motor TopAcumulativo."""
-
-    def calcular(self, torneos: Iterable[Torneo]) -> Ranking:
-        return TopAcumulativo(torneos)
+__all__ = ["TopAcumulativoProcessor"]
