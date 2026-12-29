@@ -1,11 +1,10 @@
-from application.desktop.aplicacion import Aplicacion
-from application.desktop.factory import crear_app
+from application.desktop.aplicacion import aplicacion
 
-RankingApp = Aplicacion
+ranking_app = aplicacion
 
-__all__ = ["Aplicacion", "RankingApp", "crear_app"]
+__all__ = ["aplicacion", "ranking_app"]
 
 
 if __name__ == "__main__":
-    app = crear_app()
+    app = aplicacion.crear_app()
     app.root.mainloop()

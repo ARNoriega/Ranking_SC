@@ -1,8 +1,9 @@
-from processing.ranking_engine import (
+from engine.ranking_engine import (
     TopAcumulativo,
     TopAcumulativoConservador,
-    Torneo,
     puntua,
 )
+from commons.torneo import torneo
+from commons.jugador import jugador
 
-__all__ = ["Torneo", "puntua", "TopAcumulativo", "TopAcumulativoConservador"]
+__all__ = ["jugador", "torneo", "puntua", "TopAcumulativo", "TopAcumulativoConservador"]

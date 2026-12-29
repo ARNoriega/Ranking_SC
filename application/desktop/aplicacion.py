@@ -1,83 +1,53 @@
 import tkinter as tk
-from datetime import date
-import math
-from pathlib import Path
-import re
-import struct
-import unicodedata
-import zlib
 from tkinter import messagebox, ttk
 
-try:
-    from PIL import Image
-except ImportError:
-    Image = None
-
-from application.desktop.windows.guardados import RankingsGuardadosWindow
-from application.desktop.windows.ranking import RankingWindow
-from application.desktop.windows.torneos import TorneosWindow
-from application.rankings.service import RankingService
-from application.tournaments.service import TorneoService
-from database.json_repository import JsonRepositoryError
-from processing.ranking_engine import Torneo
-from simulation.runner import crear_demo_torneos
+from application.desktop.windows.rankings_guardados_window import rankings_guardados_window
+from application.desktop.windows.ranking_window import ranking_window
+from application.desktop.windows.torneos_window import torneos_window
+from application.tournaments.torneo_controller import torneo_controller
+from engine.errors import json_repository_error
+from engine.factory import crear_servicios
+from engine.ranking_service import ranking_service
+from engine.torneo_service import torneo_service
 
 
-class Aplicacion:
+class aplicacion:
     """Coordina las ventanas y los casos de uso de la aplicación."""
+
+    @classmethod
+    def crear_app(cls) -> "aplicacion":
+        root = tk.Tk()
+        servicio_ranking, servicio_torneos = crear_servicios()
+        return cls(root, servicio_ranking, servicio_torneos)
 
     def __init__(
         self,
         root: tk.Tk,
-        service: RankingService,
-        torneo_service: TorneoService,
+        service: ranking_service,
+        torneo_service: torneo_service,
     ) -> None:
         self.root = root
         self.service = service
-        self.torneo_service = torneo_service
-        try:
-            self.torneos = torneo_service.cargar_torneos()
-        except JsonRepositoryError as error:
-            self.torneos = []
-            try:
-                respaldo = torneo_service.apartar_archivo_corrupto()
-            except JsonRepositoryError as reparacion_error:
-                messagebox.showerror(
-                    "No se pudieron cargar los datos",
-                    f"{error}\n\n{reparacion_error}",
-                    parent=root,
-                )
-            else:
-                messagebox.showerror(
-                    "Datos dañados recuperados",
-                    f"{error}\n\nSe ha apartado una copia de respaldo en:\n{respaldo}\n\n"
-                    "La aplicación continuará con un archivo de datos nuevo.",
-                    parent=root,
-                )
-        self.indice_edicion: int | None = None
-        self.indices_visibles: list[int] = []
-        self.anho_actual = date.today().year
+        self.gestor_torneos = torneo_controller(
+            root,
+            torneo_service,
+            mostrar_ventana=self.mostrar_ventana,
+            cerrar_ventana=self.cerrar_ventana,
+            cancelar_edicion=self.cancelar_edicion,
+            calcular_ranking=self.calcular_ranking,
+            establecer_estado=self.establecer_estado,
+        )
         self.ranking_actual: list[tuple[str, float]] = []
         self.nombre_ranking_actual: str | None = None
         self.editando_ranking = False
-        self._orden_participantes: tuple[str, bool] = ("seed", False)
-        self._mains_por_jugador: dict[str, str] = {}
-        self._iconos: dict[str, tk.PhotoImage] = {}
-        self._iconos_previsualizacion: dict[str, tk.PhotoImage] = {}
-        self._limites_iconos: dict[str, tuple[int, int, int, int] | None] = {}
-        self._rutas_iconos = self.indexar_iconos()
-        self._personajes_iconos = sorted(
-            self.nombres_personajes_iconos(),
-            key=str.casefold,
-        )
-        self.precargar_iconos_previsualizacion()
+        self._referencias_imagenes_ranking: list[tk.PhotoImage] = []
         self.crear_interfaz()
-        self.actualizar_lista_torneos()
-        self.actualizar_lista_rankings()
-        self.actualizar_mains()
+        self.gestor_torneos.actualizar_lista_torneos()
+        self.gestor_torneos.actualizar_mains()
 
     def crear_interfaz(self) -> None:
         self.root.title("TOer | Top Acumulativo")
+        self.root.protocol("WM_DELETE_WINDOW", self.salir)
         ancho_pantalla = self.root.winfo_screenwidth()
         alto_pantalla = self.root.winfo_screenheight()
         ancho = max(420, min(560, int(ancho_pantalla * 0.42)))
@@ -88,9 +58,9 @@ class Aplicacion:
         self.configurar_estilos()
 
         self.ventanas = {
-            "torneos": TorneosWindow(self),
-            "ranking": RankingWindow(self),
-            "guardados": RankingsGuardadosWindow(self),
+            "torneos": torneos_window(self.gestor_torneos),
+            "ranking": ranking_window(self),
+            "guardados": rankings_guardados_window(self),
         }
         self.crear_menu()
 
@@ -169,67 +139,6 @@ class Aplicacion:
     def cerrar_ventana(self, nombre: str) -> None:
         self.ventanas[nombre].window.withdraw()
 
-    def enfocar_formulario(self) -> None:
-        self.mostrar_ventana("torneos")
-        self.nombre.focus_set()
-
-    def anadir_participante_desde_formulario(self, _event=None) -> str:
-        try:
-            seed = int(self.seed_participante.get().strip())
-        except ValueError:
-            messagebox.showerror("Participante no valido", "La seed debe ser un numero entero", parent=self.root)
-            return "break"
-        jugador = self.jugador_participante.get().strip()
-        main = self.main_participante.get().strip()
-        semillas = {int(self.lista_participantes.item(item, "values")[0]) for item in self.lista_participantes.get_children()}
-        jugadores = {self.lista_participantes.item(item, "values")[1] for item in self.lista_participantes.get_children()}
-        if seed < 1 or not jugador or not main:
-            messagebox.showerror("Participante no valido", "Indica una seed, un jugador y su Main", parent=self.root)
-        elif seed in semillas or jugador in jugadores:
-            messagebox.showerror("Participante repetido", "La seed o el jugador ya están en la lista", parent=self.root)
-        else:
-            self.lista_participantes.insert(
-                "",
-                tk.END,
-                image=self.obtener_icono_previsualizacion(main),
-                values=(seed, jugador, main),
-            )
-            self.ordenar_participantes("seed", alternar=False)
-            self.seed_participante.delete(0, tk.END)
-            self.jugador_participante.delete(0, tk.END)
-            self.main_participante.delete(0, tk.END)
-            self.seed_participante.focus_set()
-        return "break"
-
-    def eliminar_participantes_formulario(self) -> None:
-        for item in self.lista_participantes.selection():
-            self.lista_participantes.delete(item)
-
-    def ordenar_participantes(self, columna: str, alternar: bool = True) -> None:
-        columna_actual, descendente = self._orden_participantes
-        if alternar:
-            descendente = not descendente if columna == columna_actual else False
-        else:
-            descendente = False
-        elementos = list(self.lista_participantes.get_children())
-        if columna == "seed":
-            elementos.sort(
-                key=lambda item: int(self.lista_participantes.item(item, "values")[0]),
-                reverse=descendente,
-            )
-        else:
-            elementos.sort(
-                key=lambda item: self.lista_participantes.item(item, "values")[1].casefold(),
-                reverse=descendente,
-            )
-        for posicion, item in enumerate(elementos):
-            self.lista_participantes.move(item, "", posicion)
-        self._orden_participantes = (columna, descendente)
-        simbolo_seed = " ▼" if columna == "seed" and descendente else " ▲" if columna == "seed" else ""
-        simbolo_jugador = " ▼" if columna == "jugador" and descendente else " ▲" if columna == "jugador" else ""
-        self.lista_participantes.heading("seed", text=f"Seed{simbolo_seed}")
-        self.lista_participantes.heading("jugador", text=f"Jugador{simbolo_jugador}")
-
     def configurar_estilos(self) -> None:
         estilo = ttk.Style(self.root)
         try:
@@ -259,462 +168,8 @@ class Aplicacion:
         estilo.map("CompactAccent.TButton", background=[("active", "#1d4ed8"), ("pressed", "#1e40af")])
         estilo.configure("Preview.Treeview", rowheight=28, indent=0, padding=0)
 
-    @staticmethod
-    def normalizar_nombre_icono(nombre: str) -> str:
-        normalizado = unicodedata.normalize("NFKD", nombre)
-        sin_acentos = "".join(caracter for caracter in normalizado if not unicodedata.combining(caracter))
-        return "".join(caracter.lower() for caracter in sin_acentos if caracter.isalnum())
-
-    @staticmethod
-    def normalizar_busqueda_personaje(nombre: str) -> str:
-        normalizado = unicodedata.normalize("NFKD", nombre)
-        sin_acentos = "".join(
-            caracter for caracter in normalizado if not unicodedata.combining(caracter)
-        )
-        return sin_acentos.casefold()
-
-    def indexar_iconos(self) -> dict[str, Path]:
-        carpeta = Path("character_icons")
-        if not carpeta.is_dir():
-            return {}
-        rutas = {}
-        for ruta in carpeta.glob("*.png"):
-            nombre = ruta.stem.removesuffix("HeadSSBUWebsite").removesuffix("HeadSSBU")
-            clave = self.normalizar_nombre_icono(nombre)
-            rutas[clave] = ruta
-            self._limites_iconos[clave] = self.calcular_limites_icono(ruta)
-        return rutas
-
-    def nombres_personajes_iconos(self) -> list[str]:
-        nombres = []
-        for ruta in self._rutas_iconos.values():
-            nombre = ruta.stem.removesuffix("HeadSSBUWebsite").removesuffix("HeadSSBU")
-            nombre = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", nombre)
-            nombres.append(nombre.replace("&", " & "))
-        nombres = [
-            {
-                "kingkrool": "King K. Rool",
-                "rob": "R.O.B.",
-                "drmario": "Dr. Mario",
-            }.get(self.normalizar_nombre_icono(nombre), nombre)
-            for nombre in nombres
-        ]
-        return nombres
-
-    def obtener_icono(self, jugador: str) -> tk.PhotoImage | None:
-        clave = self.normalizar_nombre_icono(jugador)
-        ruta = self._rutas_iconos.get(clave)
-        if ruta is None:
-            return None
-        if clave not in self._iconos:
-            try:
-                imagen = tk.PhotoImage(file=str(ruta))
-                factor = max(imagen.width() // 36, 1)
-                if factor > 1:
-                    imagen = imagen.subsample(factor, factor)
-                self._iconos[clave] = imagen
-            except tk.TclError:
-                return None
-        return self._iconos[clave]
-
-    def obtener_icono_previsualizacion(self, personaje: str) -> tk.PhotoImage | None:
-        # Normaliza el nombre del personaje para obtener la clave correspondiente al icono
-        clave = self.normalizar_nombre_icono(personaje)
-
-        # Buesca en la cache
-        if clave in self._iconos_previsualizacion:
-            return self._iconos_previsualizacion[clave]
-        
-        # Si no está en la cache, busca la ruta del icono
-        ruta = self._rutas_iconos.get(clave)
-        if ruta is None:
-            return None
-
-        # Carga la imagen como TK.PhotoImage y la recorta si es necesario
-        try:
-            imagen = tk.PhotoImage(file=str(ruta))
-            limites = self._limites_iconos.get(clave)
-            if limites is not None:
-                imagen = self.recortar_imagen(imagen, limites)
-            factor = max(
-                #reduce la imagen para que quepa en un espacio de 24x24 píxeles
-                math.ceil(imagen.width() / 24),
-                math.ceil(imagen.height() / 24),
-                1,
-            )
-            if factor > 1:
-                imagen = imagen.subsample(factor, factor)
-            # Guarda el resultado en la cache para futuras llamadas
-            self._iconos_previsualizacion[clave] = imagen
-        except tk.TclError:
-            return None
-        return self._iconos_previsualizacion[clave]
-
-    def precargar_iconos_previsualizacion(self) -> None:
-        for personaje in self._personajes_iconos:
-            self.obtener_icono_previsualizacion(personaje)
-
-    @staticmethod
-    def calcular_limites_icono(ruta: Path) -> tuple[int, int, int, int] | None:
-        #Intenta usar pillow para obtener los límites del icono, si está disponible. Si no, intenta decodificar el PNG manualmente.
-        if Image is not None:
-            try:
-                with Image.open(ruta) as imagen:
-                    limites = imagen.getbbox()
-                return limites
-            except OSError:
-                return None
-        try:
-            # Lee el archivo PNG
-            datos = ruta.read_bytes()
-            posicion = 8
-            comprimido = bytearray()
-            ancho = alto = tipo_color = profundidad = None
-
-            # Recorre los bloques del PNG
-            while posicion < len(datos):
-                longitud = struct.unpack(">I", datos[posicion : posicion + 4])[0]
-                tipo = datos[posicion + 4 : posicion + 8]
-                contenido = datos[posicion + 8 : posicion + 8 + longitud]
-                posicion += longitud + 12
-
-                if tipo == b"IHDR":
-                    ancho, alto, profundidad, tipo_color = struct.unpack(
-                        ">IIBB", contenido[:10]
-                    )
-                elif tipo == b"IDAT":
-                    comprimido.extend(contenido)
-                elif tipo == b"IEND":
-                    break
-            # Comprueba qué formato admite el lector alternativo 
-            if (ancho, alto, profundidad, tipo_color) != (ancho, alto, 8, 6):
-                return None
-            bytes_por_pixel = 4
-            fila = ancho * bytes_por_pixel
-            datos_filtrados = zlib.decompress(comprimido)
-            paso_fila = fila + 1
-            if all(
-                datos_filtrados[y * paso_fila] == 0 for y in range(alto)
-            ):
-                pixeles = memoryview(datos_filtrados)
-                izquierda, arriba = ancho, alto
-                derecha = abajo = 0
-                for y in range(alto):
-                    inicio = y * paso_fila + 1
-                    for x in range(ancho):
-                        if pixeles[inicio + x * 4 + 3]:
-                            izquierda = min(izquierda, x)
-                            arriba = min(arriba, y)
-                            derecha = max(derecha, x + 1)
-                            abajo = max(abajo, y + 1)
-                return None if derecha == 0 else (izquierda, arriba, derecha, abajo)
-            # Descomprime los datos y reconstruye la imagen
-            imagen = bytearray(alto * fila)
-            anterior = bytearray(fila)
-            posicion = 0
-            for y in range(alto):
-                filtro = datos_filtrados[posicion]
-                posicion += 1
-                actual = bytearray(datos_filtrados[posicion : posicion + fila])
-                posicion += fila
-                for x in range(fila):
-                    izquierda = actual[x - bytes_por_pixel] if x >= bytes_por_pixel else 0
-                    arriba = anterior[x]
-                    diagonal = anterior[x - bytes_por_pixel] if x >= bytes_por_pixel else 0
-                    # Aplica el filtro correspondiente según el valor de `filtro`
-                    if filtro == 1:
-                        actual[x] = (actual[x] + izquierda) & 255
-                    elif filtro == 2:
-                        actual[x] = (actual[x] + arriba) & 255
-                    elif filtro == 3:
-                        actual[x] = (actual[x] + ((izquierda + arriba) // 2)) & 255
-                    elif filtro == 4:
-                        estimacion = izquierda + arriba - diagonal
-                        distancia_izquierda = abs(estimacion - izquierda)
-                        distancia_arriba = abs(estimacion - arriba)
-                        distancia_diagonal = abs(estimacion - diagonal)
-                        predictor = (
-                            izquierda
-                            if distancia_izquierda <= distancia_arriba
-                            and distancia_izquierda <= distancia_diagonal
-                            else arriba
-                            if distancia_arriba <= distancia_diagonal
-                            else diagonal
-                        )
-                        actual[x] = (actual[x] + predictor) & 255
-                inicio = y * fila
-                imagen[inicio : inicio + fila] = actual
-                anterior = actual
-            # Calcula los límites del icono recortando los píxeles transparentes
-            pixeles = memoryview(imagen)
-            izquierda, arriba = ancho, alto
-            derecha = abajo = 0
-            for y in range(alto):
-                for x in range(ancho):
-                    if pixeles[y * fila + x * 4 + 3]:
-                        izquierda = min(izquierda, x)
-                        arriba = min(arriba, y)
-                        derecha = max(derecha, x + 1)
-                        abajo = max(abajo, y + 1)
-            return None if derecha == 0 else (izquierda, arriba, derecha, abajo)
-        # Manejo de Errores
-        except (OSError, struct.error, ValueError, zlib.error):
-            return None
-
-    @staticmethod
-    def recortar_imagen(
-        imagen: tk.PhotoImage, limites: tuple[int, int, int, int]
-    ) -> tk.PhotoImage:
-        izquierda, arriba, derecha, abajo = limites
-        recortada = tk.PhotoImage(width=derecha - izquierda, height=abajo - arriba)
-        recortada.tk.call(
-            recortada,
-            "copy",
-            imagen,
-            "-from",
-            izquierda,
-            arriba,
-            derecha,
-            abajo,
-            "-to",
-            0,
-            0,
-        )
-        return recortada
-
-    def actualizar_sugerencias_main(self, _event=None) -> None:
-        consulta = self.main_participante.get().strip()
-        self.sugerencias_main.delete(*self.sugerencias_main.get_children())
-        if not consulta:
-            self._sugerencias_frame.grid_remove()
-            return
-        consulta_normalizada = self.normalizar_busqueda_personaje(consulta)
-        coincidencias = [
-            nombre
-            for nombre in self._personajes_iconos
-            if consulta_normalizada in self.normalizar_busqueda_personaje(nombre)
-        ]
-        if not coincidencias:
-            self._sugerencias_frame.grid_remove()
-            return
-        for nombre in coincidencias:
-            self.sugerencias_main.insert(
-                "",
-                tk.END,
-                text="",
-                image=self.obtener_icono_previsualizacion(nombre),
-                values=(nombre,),
-            )
-        self.sugerencias_main.configure(height=min(len(coincidencias), 5))
-        self._sugerencias_frame.grid()
-
-    def seleccionar_sugerencia_main(self, _event=None) -> None:
-        seleccion = self.sugerencias_main.selection()
-        if not seleccion:
-            return
-        nombre = self.sugerencias_main.item(seleccion[0], "values")[0]
-        self.main_participante.delete(0, tk.END)
-        self.main_participante.insert(0, nombre)
-        self._sugerencias_frame.grid_remove()
-        self.main_participante.focus_set()
-
-    def actualizar_mains(self) -> None:
-        self._mains_por_jugador = {}
-        for torneo in self.torneos:
-            for participante in torneo.participantes:
-                jugador = participante[1]
-                main = participante[2] if len(participante) > 2 else jugador
-                self._mains_por_jugador.setdefault(jugador, main)
-
     def establecer_estado(self, texto: str) -> None:
         self.estado.configure(text=texto)
-
-    def leer_torneo(self) -> Torneo:
-        nombre = self.nombre.get().strip()
-        if not nombre:
-            raise ValueError("El torneo necesita un nombre")
-
-        try:
-            puntos = float(self.puntos.get().strip())
-        except ValueError as error:
-            raise ValueError("Los puntos deben ser numericos") from error
-        try:
-            anho = int(self.anho.get().strip())
-        except ValueError as error:
-            raise ValueError("El año debe ser numerico") from error
-        if anho < 1:
-            raise ValueError("El año no es valido")
-
-        participantes: list[tuple[int, str]] = []
-        seeds: set[int] = set()
-        jugadores: set[str] = set()
-        for numero, item in enumerate(self.lista_participantes.get_children(), 1):
-            valores = self.lista_participantes.item(item, "values")
-            try:
-                seed = int(valores[0])
-                jugador = str(valores[1]).strip()
-                main = str(valores[2]).strip()
-            except (IndexError, TypeError, ValueError) as error:
-                raise ValueError(f"Participante {numero}: datos no validos") from error
-            if seed < 1 or not jugador or not main:
-                raise ValueError(f"Participante {numero}: seed, jugador y main son obligatorios")
-            if seed in seeds or jugador in jugadores:
-                raise ValueError(f"Participante {numero}: seed o jugador repetido")
-            seeds.add(seed)
-            jugadores.add(jugador)
-            participantes.append((seed, jugador, main))
-
-        if not participantes:
-            raise ValueError("Introduce al menos un participante")
-        if not math.isfinite(puntos) or puntos < 0:
-            raise ValueError("Los puntos deben ser un numero finito no negativo")
-        torneo = Torneo(puntos, participantes, nombre, anho)
-        return torneo
-
-    def actualizar_lista_torneos(self) -> None:
-        self.lista_torneos.delete(0, tk.END)
-        anhos = sorted({torneo.anho for torneo in self.torneos})
-        valores_filtro = ["Todos"] + [str(anho) for anho in anhos]
-        filtro_actual = self.filtro_anho.get()
-        self.filtro_anho["values"] = valores_filtro
-        self.filtro_anho.set(filtro_actual if filtro_actual in valores_filtro else "Todos")
-        self.indices_visibles = []
-        for indice, torneo in enumerate(self.torneos):
-            if self.filtro_anho.get() != "Todos" and torneo.anho != int(self.filtro_anho.get()):
-                continue
-            self.indices_visibles.append(indice)
-            self.lista_torneos.insert(
-                tk.END,
-                f"{torneo.nombre} ({torneo.anho}) - {torneo.puntuacion:g} puntos - {len(torneo.participantes)} jugadores",
-            )
-
-    def anadir_torneo(self) -> None:
-        try:
-            torneo = self.leer_torneo()
-        except ValueError as error:
-            messagebox.showerror("Datos no validos", str(error))
-            return
-        torneos_existentes = [
-            torneo
-            for indice, torneo in enumerate(self.torneos)
-            if indice != self.indice_edicion
-        ]
-        if torneo in torneos_existentes:
-            messagebox.showwarning(
-                "Torneo duplicado",
-                "Ese torneo ya esta guardado.",
-                parent=self.root,
-            )
-            return
-        if self.indice_edicion is None:
-            self.torneos.append(torneo)
-        else:
-            self.torneos[self.indice_edicion] = torneo
-        try:
-            self.torneo_service.guardar_torneos(self.torneos)
-        except JsonRepositoryError as error:
-            messagebox.showerror("No se pudo guardar el torneo", str(error), parent=self.root)
-            return
-        self.actualizar_lista_torneos()
-        self.actualizar_mains()
-        self.cancelar_edicion()
-        self.establecer_estado("Torneo guardado")
-
-    def cargar_demo(self) -> None:
-        """Añade las demos que todavía no existen y elimina duplicados exactos."""
-        demos = crear_demo_torneos()
-        torneos_sin_duplicados = self.torneo_service.quitar_duplicados(self.torneos)
-        demos_nuevas = [
-            demo for demo in demos
-            if demo not in torneos_sin_duplicados
-        ]
-        torneos_sin_duplicados.extend(demos_nuevas)
-        if not demos_nuevas and len(torneos_sin_duplicados) == len(self.torneos):
-            messagebox.showinfo(
-                "Demo ya cargada",
-                "Los torneos demo ya están cargados.",
-                parent=self.root,
-            )
-            return
-        self.torneos = torneos_sin_duplicados
-        try:
-            self.torneo_service.guardar_torneos(self.torneos)
-        except JsonRepositoryError as error:
-            messagebox.showerror("No se pudo guardar la demo", str(error), parent=self.root)
-            return
-        self.actualizar_lista_torneos()
-        self.actualizar_mains()
-        self.calcular_ranking()
-        self.establecer_estado("Demos cargadas")
-
-    def editar_torneo(self) -> None:
-        seleccion = self.lista_torneos.curselection()
-        if not seleccion:
-            messagebox.showwarning("Sin seleccion", "Selecciona un torneo para editarlo")
-            return
-        if len(seleccion) > 1:
-            messagebox.showwarning(
-                "Seleccion multiple",
-                "Selecciona un solo torneo para editarlo",
-                parent=self.root,
-            )
-            return
-        self.indice_edicion = self.indices_visibles[seleccion[0]]
-        torneo = self.torneos[self.indice_edicion]
-        self.nombre.delete(0, tk.END)
-        self.nombre.insert(0, torneo.nombre)
-        self.puntos.delete(0, tk.END)
-        self.puntos.insert(0, str(torneo.puntuacion))
-        self.anho.delete(0, tk.END)
-        self.anho.insert(0, str(torneo.anho))
-        self.lista_participantes.delete(*self.lista_participantes.get_children())
-        for participante in torneo.participantes:
-            seed, jugador = participante[:2]
-            main = participante[2] if len(participante) > 2 else jugador
-            self.lista_participantes.insert(
-                "",
-                tk.END,
-                image=self.obtener_icono_previsualizacion(main),
-                values=(seed, jugador, main),
-            )
-        self.ordenar_participantes("seed", alternar=False)
-        self.boton_torneo.configure(text="Actualizar torneo")
-
-    def eliminar_torneo(self) -> None:
-        seleccion = self.lista_torneos.curselection()
-        if not seleccion:
-            messagebox.showwarning("Sin seleccion", "Selecciona un torneo para eliminarlo")
-            return
-        cantidad = len(seleccion)
-        confirmacion = messagebox.askyesno(
-            "Confirmar eliminacion",
-            f"¿Quieres eliminar {cantidad} torneo(s) seleccionado(s)?",
-        )
-        if not confirmacion:
-            return
-        indices = sorted((self.indices_visibles[indice] for indice in seleccion), reverse=True)
-        for indice in indices:
-            del self.torneos[indice]
-        try:
-            self.torneo_service.guardar_torneos(self.torneos)
-        except JsonRepositoryError as error:
-            messagebox.showerror("No se pudo eliminar el torneo", str(error), parent=self.root)
-            return
-        self.actualizar_lista_torneos()
-        self.cancelar_edicion()
-        self.establecer_estado("Torneo eliminado")
-
-    def limpiar_formulario_torneo(self) -> None:
-        self.indice_edicion = None
-        self.boton_torneo.configure(text="Añadir torneo")
-        self.nombre.delete(0, tk.END)
-        self.puntos.delete(0, tk.END)
-        self.anho.delete(0, tk.END)
-        self.anho.insert(0, str(self.anho_actual))
-        self.lista_participantes.delete(*self.lista_participantes.get_children())
-        self.seed_participante.delete(0, tk.END)
-        self.jugador_participante.delete(0, tk.END)
-        self.main_participante.delete(0, tk.END)
 
     def cancelar_edicion_ranking(self) -> None:
         self.editando_ranking = False
@@ -723,23 +178,17 @@ class Aplicacion:
             return
         self.resultado.configure(state="normal")
         self.resultado.delete("1.0", tk.END)
+        self._referencias_imagenes_ranking.clear()
         self.resultado.configure(state="disabled")
 
     def cancelar_edicion(self) -> None:
         """Descarta los cambios pendientes del formulario o del ranking."""
-        self.limpiar_formulario_torneo()
+        self.gestor_torneos.limpiar_formulario_torneo()
         if self.editando_ranking:
             self.cancelar_edicion_ranking()
 
-    def torneos_del_anho(self) -> list[Torneo]:
-        """Devuelve los torneos incluidos en el filtro anual seleccionado."""
-        filtro = self.filtro_anho.get()
-        if filtro == "Todos" or not filtro:
-            return list(self.torneos)
-        return [torneo for torneo in self.torneos if torneo.anho == int(filtro)]
-
     def calcular_ranking(self) -> None:
-        torneos = self.torneos_del_anho()
+        torneos = self.gestor_torneos.torneos_del_anho()
         if not torneos:
             messagebox.showwarning("Sin torneos", "Anade al menos un torneo")
             return
@@ -752,40 +201,7 @@ class Aplicacion:
 
     @staticmethod
     def parsear_ranking(texto: str) -> list[tuple[str, float]]:
-        """Convierte las filas editadas de la vista en datos de ranking."""
-        ranking = []
-        jugadores = set()
-        patron = re.compile(r"^\s*\d+\.\s*(.+?):\s*(-?\d+(?:\.\d+)?)\s*$")
-        puesto_esperado = 1
-        for numero_linea, linea in enumerate(texto.splitlines(), 1):
-            if not linea.strip():
-                continue
-            coincidencia = patron.match(linea)
-            if coincidencia is None:
-                raise ValueError(f"Linea {numero_linea}: usa 'puesto. jugador: puntuacion'")
-            puesto = int(re.match(r"^\s*(\d+)", linea).group(1))
-            if puesto != puesto_esperado:
-                raise ValueError(
-                    f"Linea {numero_linea}: los puestos deben ser consecutivos empezando en 1"
-                )
-            puesto_esperado += 1
-            jugador = coincidencia.group(1).strip()
-            puntuacion = float(coincidencia.group(2))
-            if not jugador:
-                raise ValueError(f"Linea {numero_linea}: el jugador no puede estar vacio")
-            if not math.isfinite(puntuacion):
-                raise ValueError(f"Linea {numero_linea}: la puntuacion no es valida")
-            if jugador in jugadores:
-                raise ValueError(f"Linea {numero_linea}: jugador repetido")
-            if ranking and puntuacion > ranking[-1][1]:
-                raise ValueError(
-                    f"Linea {numero_linea}: las puntuaciones deben estar ordenadas de mayor a menor"
-                )
-            jugadores.add(jugador)
-            ranking.append((jugador, puntuacion))
-        if not ranking:
-            raise ValueError("El ranking no puede estar vacio")
-        return ranking
+        return ranking_service.parsear_ranking(texto)
 
     def editar_ranking(self) -> None:
         if not self.ranking_actual:
@@ -798,6 +214,7 @@ class Aplicacion:
     def mostrar_ranking(self, ranking: list[tuple[str, float]]) -> None:
         self.resultado.configure(state="normal")
         self.resultado.delete("1.0", tk.END)
+        self._referencias_imagenes_ranking.clear()
         if self.editando_ranking:
             for puesto, (jugador, puntuacion) in enumerate(ranking, 1):
                 self.resultado.insert(tk.END, f"{puesto}. {jugador}: {puntuacion:.4f}\n")
@@ -810,9 +227,12 @@ class Aplicacion:
                     f"  {puesto:>2}   {jugador:<28} {puntuacion:>10.4f}\n",
                     etiqueta,
                 )
-                icono = self.obtener_icono(self._mains_por_jugador.get(jugador, jugador))
+                icono = self.gestor_torneos.obtener_icono(
+                    self.gestor_torneos.main_de_jugador(jugador)
+                )
                 if icono is not None:
                     self.resultado.image_create(inicio, image=icono)
+                    self._referencias_imagenes_ranking.append(icono)
             self.resultado.tag_configure("rank-top", background="#fef3c7", foreground="#92400e", font=("Segoe UI", 11, "bold"), spacing1=8, spacing3=8)
             self.resultado.tag_configure("rank-podium", background="#e0e7ff", foreground="#1e3a8a", font=("Segoe UI", 10, "bold"), spacing1=5, spacing3=5)
             self.resultado.tag_configure("rank-row", foreground="#334155", font=("Consolas", 10), spacing1=3, spacing3=3)
@@ -830,10 +250,13 @@ class Aplicacion:
         self.editando_ranking = False
         self.resultado.configure(state="normal")
         self.resultado.delete("1.0", tk.END)
+        self._referencias_imagenes_ranking.clear()
         self.resultado.configure(state="disabled")
 
     def salir(self) -> None:
-        """Cierra la ventana principal."""
+        """Libera los datos temporales de la interfaz y cierra la ventana."""
+        self.gestor_torneos.liberar_recursos()
+        self._referencias_imagenes_ranking.clear()
         self.root.destroy()
 
     def guardar_ranking(self) -> None:
@@ -843,10 +266,12 @@ class Aplicacion:
             except ValueError as error:
                 messagebox.showerror("Ranking no valido", str(error))
                 return
-            nombre = self.nombre_ranking_actual or f"ranking_{self.filtro_anho.get()}"
+            nombre = self.nombre_ranking_actual or (
+                f"ranking_{self.gestor_torneos.filtro_anho.get()}"
+            )
             try:
                 existe = nombre in self.service.listar_rankings()
-            except JsonRepositoryError as error:
+            except json_repository_error as error:
                 messagebox.showerror("No se pudo comprobar el ranking", str(error), parent=self.root)
                 return
             if existe and not messagebox.askyesno(
@@ -861,7 +286,7 @@ class Aplicacion:
                     nombre,
                     sobrescribir=existe,
                 )
-            except (JsonRepositoryError, ValueError, FileExistsError) as error:
+            except (json_repository_error, ValueError, FileExistsError) as error:
                 messagebox.showerror("No se pudo guardar el ranking", str(error), parent=self.root)
                 return
             self.ranking_actual = ranking
@@ -872,14 +297,14 @@ class Aplicacion:
             self.establecer_estado("Ranking guardado")
             messagebox.showinfo("Guardado", f"Ranking guardado con {len(ranking)} jugadores")
             return
-        torneos = self.torneos_del_anho()
+        torneos = self.gestor_torneos.torneos_del_anho()
         if not torneos:
             messagebox.showwarning("Sin torneos", "Calcula o anade un torneo primero")
             return
-        nombre = f"ranking_{self.filtro_anho.get()}"
+        nombre = f"ranking_{self.gestor_torneos.filtro_anho.get()}"
         try:
             existe = nombre in self.service.listar_rankings()
-        except JsonRepositoryError as error:
+        except json_repository_error as error:
             messagebox.showerror("No se pudo comprobar el ranking", str(error), parent=self.root)
             return
         if existe and not messagebox.askyesno(
@@ -895,7 +320,7 @@ class Aplicacion:
             ) if not existe else self.service.generar_ranking(torneos)
             if existe:
                 self.service.guardar_ranking(ranking, nombre, sobrescribir=True)
-        except (JsonRepositoryError, ValueError, FileExistsError) as error:
+        except (json_repository_error, ValueError, FileExistsError) as error:
             messagebox.showerror("No se pudo guardar el ranking", str(error), parent=self.root)
             return
         self.ranking_actual = ranking
@@ -908,7 +333,7 @@ class Aplicacion:
     def actualizar_lista_rankings(self) -> None:
         try:
             nombres = self.service.listar_rankings()
-        except JsonRepositoryError as error:
+        except json_repository_error as error:
             messagebox.showerror("No se pudieron cargar los rankings", str(error), parent=self.root)
             return
         self.lista_rankings.delete(0, tk.END)
@@ -927,7 +352,7 @@ class Aplicacion:
         nombre = self.lista_rankings.get(seleccion[0])
         try:
             ranking = self.service.cargar_ranking(nombre)
-        except JsonRepositoryError as error:
+        except json_repository_error as error:
             messagebox.showerror("No se pudo cargar el ranking", str(error), parent=self.root)
             return
         self.ranking_actual = ranking
@@ -954,7 +379,7 @@ class Aplicacion:
             return
         try:
             self.service.eliminar_ranking(nombre)
-        except (JsonRepositoryError, ValueError) as error:
+        except (json_repository_error, ValueError) as error:
             messagebox.showerror("No se pudo eliminar el ranking", str(error), parent=self.root)
             return
         if self.nombre_ranking_actual == nombre:
@@ -963,6 +388,7 @@ class Aplicacion:
             self.editando_ranking = False
             self.resultado.configure(state="normal")
             self.resultado.delete("1.0", tk.END)
+            self._referencias_imagenes_ranking.clear()
             self.resultado.configure(state="disabled")
         self.actualizar_lista_rankings()
         self.establecer_estado("Ranking eliminado")

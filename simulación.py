@@ -1,4 +1,5 @@
-from simulation.runner import crear_muestras, ejecutar_simulacion, guardar_grafica
+from data.simulation_graph import guardar_grafica
+from engine.simulation import crear_muestras, ejecutar_simulacion
 
 
 if __name__ == "__main__":
